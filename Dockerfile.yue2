@@ -1,0 +1,63 @@
+# syntax=docker/dockerfile:1
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+
+LABEL org.opencontainers.image.source="https://github.com/ChaiGuangJie/yue2-cover" \
+      org.opencontainers.image.description="Lightweight CUDA 12.4 + SheetSage2 + YuE2 runtime image (no model weights)"
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUTF8=1 \
+    HF_HUB_ENABLE_HF_TRANSFER=1 \
+    UV_LINK_MODE=copy \
+    YUE_REPO_DIR=/opt/YuE
+
+RUN apt-get update -qq && \
+    apt-get install -y --no-install-recommends \
+      python3 \
+      ffmpeg \
+      git \
+      curl \
+      ca-certificates \
+      libsndfile1 \
+      libgomp1 \
+      openssh-server && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+
+RUN git clone --depth 1 https://github.com/multimodal-art-projection/YuE.git /opt/YuE
+
+# Pre-build SheetSage2 virtualenv without downloading model weights
+RUN uv venv --python 3.11 /opt/YuE/.venv-sheetsage2 && \
+    uv pip install --no-cache --python /opt/YuE/.venv-sheetsage2/bin/python \
+      huggingface-hub==0.36.0 hf_transfer && \
+    /opt/YuE/.venv-sheetsage2/bin/python -c \
+      "from huggingface_hub import hf_hub_download; hf_hub_download('m-a-p/SheetSage2', 'requirements.txt', local_dir='/tmp/ss_req')" && \
+    uv pip install --no-cache --python /opt/YuE/.venv-sheetsage2/bin/python \
+      torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128 && \
+    uv pip install --no-cache --python /opt/YuE/.venv-sheetsage2/bin/python \
+      -r /tmp/ss_req/requirements.txt && \
+    rm -rf /tmp/ss_req /root/.cache/huggingface && \
+    printf 'ok' > /opt/YuE/.venv-sheetsage2/.deps_installed
+
+# Pre-build YuE2 virtualenv without downloading model weights
+RUN uv venv --python 3.12 /opt/YuE/.venv-yue2 && \
+    uv pip install --no-cache --python /opt/YuE/.venv-yue2/bin/python \
+      "setuptools>=77" "packaging>=24.2" wheel hf_transfer soundfile && \
+    uv pip install --no-cache --python /opt/YuE/.venv-yue2/bin/python \
+      torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128 && \
+    uv pip install --no-cache --python /opt/YuE/.venv-yue2/bin/python \
+      --no-build-isolation \
+      --extra-index-url https://download.pytorch.org/whl/cu128 \
+      --index-strategy unsafe-best-match \
+      /opt/YuE && \
+    rm -rf /root/.cache/uv /root/.cache/pip && \
+    printf 'ok' > /opt/YuE/.venv-yue2/.yue2_installed
+
+# Verify core tools and both virtualenvs before publishing
+RUN python3 --version && \
+    ffmpeg -version | head -n 1 && \
+    uv --version && \
+    /opt/YuE/.venv-sheetsage2/bin/python -c "import torch, torchaudio, huggingface_hub, hf_transfer, transformers; print('sheetsage2-ok', torch.__version__)" && \
+    PYTHONPATH=/opt/YuE /opt/YuE/.venv-yue2/bin/python -c "import torch, torchaudio, soundfile, hf_transfer; from yue2 import YuE2Pipeline; print('yue2-ok', torch.__version__)"
+
+WORKDIR /workspace
