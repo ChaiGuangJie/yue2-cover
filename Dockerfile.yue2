@@ -42,9 +42,7 @@ RUN uv venv --python 3.11 /opt/YuE/.venv-sheetsage2 && \
 # Pre-build YuE2 virtualenv without downloading model weights
 RUN uv venv --python 3.12 /opt/YuE/.venv-yue2 && \
     uv pip install --no-cache --python /opt/YuE/.venv-yue2/bin/python \
-      "setuptools>=77" "packaging>=24.2" wheel hf_transfer soundfile && \
-    uv pip install --no-cache --python /opt/YuE/.venv-yue2/bin/python \
-      torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128 && \
+      "setuptools>=77" "packaging>=24.2" wheel hf_transfer && \
     uv pip install --no-cache --python /opt/YuE/.venv-yue2/bin/python \
       --no-build-isolation \
       --extra-index-url https://download.pytorch.org/whl/cu128 \
@@ -58,6 +56,6 @@ RUN python3 --version && \
     ffmpeg -version | head -n 1 && \
     uv --version && \
     /opt/YuE/.venv-sheetsage2/bin/python -c "import torch, torchaudio, huggingface_hub, hf_transfer, transformers; print('sheetsage2-ok', torch.__version__)" && \
-    PYTHONPATH=/opt/YuE /opt/YuE/.venv-yue2/bin/python -c "import torch, torchaudio, soundfile, hf_transfer; from yue2 import YuE2Pipeline; print('yue2-ok', torch.__version__)"
+    PYTHONPATH=/opt/YuE /opt/YuE/.venv-yue2/bin/python -c "import torch, soundfile, hf_transfer; from yue2 import YuE2Pipeline; assert '+cu128' in torch.__version__, torch.__version__; print('yue2-ok', torch.__version__)"
 
 WORKDIR /workspace
